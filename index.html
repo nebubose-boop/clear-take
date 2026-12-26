@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clear Take: record a clean voice-over in your browser</title>
+<meta name="description" content="Record a voice-over, remove background noise and download it. Free, private, nothing to install.">
+<style>
+  :root { --bg:#f4f5f1; --card:#fff; --ink:#1c2420; --soft:#59645e; --line:#d5dad4; --go:#17694b; --rec:#bf3527; color-scheme:light dark; }
+  @media (prefers-color-scheme:dark) { :root { --bg:#141916; --card:#1d2420; --ink:#edf1ee; --soft:#a3afa8; --line:#36413b; --go:#6fd0a6; --rec:#ff8474; } }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.55 system-ui,"Segoe UI",sans-serif; }
+  main { max-width:640px; margin:0 auto; padding:48px 20px; }
+  h1 { margin:0 0 6px; font-size:34px; line-height:1.15; }
+  h2 { margin:0 0 14px; font-size:18px; }
+  p { margin:0; color:var(--soft); }
+  section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:20px; margin-top:20px; }
+  .row { display:flex; flex-wrap:wrap; gap:12px; align-items:center; }
+  button, .btn { font:inherit; font-weight:600; border:1px solid var(--line); border-radius:8px; padding:10px 18px; background:transparent; color:var(--ink); cursor:pointer; text-decoration:none; }
+  .main { background:var(--go); border-color:var(--go); color:var(--card); }
+  .recording { background:var(--rec); border-color:var(--rec); color:var(--card); }
+  button:disabled { opacity:.5; cursor:default; }
+  :focus-visible, .btn:focus-within { outline:3px solid var(--go); outline-offset:2px; }
+  .file { position:absolute; opacity:0; width:1px; height:1px; }
+  #time { font-variant-numeric:tabular-nums; }
+  meter { width:100%; height:14px; margin-top:14px; }
+  #status { margin-top:12px; min-height:1.55em; }
+  label.opt { display:flex; gap:8px; align-items:center; }
+  select { font:inherit; padding:6px 8px; border-radius:6px; border:1px solid var(--line); background:var(--card); color:var(--ink); }
+  .take { margin-top:18px; } .take strong { display:block; margin-bottom:6px; }
+  audio { width:100%; }
+  .end { margin-top:20px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Clear Take</h1>
+  <p>Record a voice-over, remove the background noise and download it. Your audio never leaves this device.</p>
+
+  <section>
+    <h2>Record</h2>
+    <div class="row">
+      <button id="rec" class="main">Start recording</button>
+      <label class="btn">Open an audio file<input id="file" class="file" type="file" accept="audio/*,video/webm,video/mp4"></label>
+      <span id="time">0:00</span>
+    </div>
+    <meter id="level" min="0" max="1" low="0.05" high="0.9" optimum="0.4" value="0" aria-label="Microphone level"></meter>
+    <p id="status" role="status">Stay quiet for one second before you speak, so the noise can be measured.</p>
+  </section>
+
+  <section id="result" hidden>
+    <h2>Compare</h2>
+    <div class="row">
+      <label class="opt">Noise removal
+        <select id="strength"><option value="off">Off</option><option value="light">Light</option><option value="normal" selected>Normal</option><option value="strong">Strong</option></select>
+      </label>
+      <label class="opt"><input id="pauses" type="checkbox" checked> Shorten long pauses</label>
+    </div>
+    <div class="take"><strong>Before</strong><audio id="before" controls></audio></div>
+    <div class="take"><strong>After</strong><audio id="after" controls></audio></div>
+    <div class="row end"><a id="save" class="btn main" download="clear-take.wav">Download WAV</a></div>
+  </section>
+</main>
+
+<script src="cleaner.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const say = text => { $('status').textContent = text; };
+const clock = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+let raw = null, stopRecording = null, job = 0;
+
+function setAudio(el, samples) {
+  if (el.src) URL.revokeObjectURL(el.src);
+  el.src = URL.createObjectURL(ClearTake.toWav(samples));
+}
+
+async function process() {
+  if (!raw) return;
+  const mine = ++job;
+  say('Cleaning…');
+  await new Promise(r => setTimeout(r, 30)); // let the message appear first
+  try {
+    const out = await ClearTake.clean(raw, { strength: $('strength').value, shortenPauses: $('pauses').checked });
+    if (mine !== job) return;
+    setAudio($('after'), out);
+    $('save').href = $('after').src;
+    say(`Ready. Was ${(raw.length / ClearTake.SR).toFixed(1)} s, now ${(out.length / ClearTake.SR).toFixed(1)} s.`);
+  } catch (e) {
+    if (mine === job) say('Could not clean this audio: ' + e.message);
+  }
+}
+
+async function load(blob) {
+  say('Reading audio…');
+  let samples;
+  try { samples = await ClearTake.decode(blob); }
+  catch { say('This browser could not read that audio. Try a WAV or MP3 file.'); return; }
+  if (samples.reduce((m, v) => Math.max(m, Math.abs(v)), 0) < 0.002) { say('No sound heard. Check your microphone and try again.'); return; }
+  raw = samples;
+  setAudio($('before'), raw);
+  $('result').hidden = false;
+  await process();
+}
+
+async function startRecording() {
+  let mic;
+  $('rec').disabled = true;
+  try {
+    // The browser's own filters are off so that "Before" is the real sound.
+    mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+  } catch (e) {
+    say('Microphone not available. Allow it in the browser, or open an audio file instead.');
+    return;
+  } finally { $('rec').disabled = false; }
+
+  const parts = [], recorder = new MediaRecorder(mic), ctx = new AudioContext(), started = performance.now();
+  const analyser = ctx.createAnalyser(), wave = new Float32Array(analyser.fftSize);
+  ctx.createMediaStreamSource(mic).connect(analyser);
+  const tick = setInterval(() => {
+    analyser.getFloatTimeDomainData(wave);
+    $('level').value = Math.min(1, wave.reduce((m, v) => Math.max(m, Math.abs(v)), 0));
+    $('time').textContent = clock((performance.now() - started) / 1000);
+  }, 60);
+  recorder.ondataavailable = e => parts.push(e.data);
+  recorder.onstop = () => {
+    clearInterval(tick); ctx.close(); mic.getTracks().forEach(t => t.stop());
+    stopRecording = null; $('level').value = 0; $('file').disabled = false;
+    $('rec').textContent = 'Record again'; $('rec').className = 'main';
+    load(new Blob(parts, { type: recorder.mimeType }));
+  };
+  recorder.start();
+  stopRecording = () => recorder.state !== 'inactive' && recorder.stop();
+  $('file').disabled = true; $('rec').textContent = 'Stop'; $('rec').className = 'recording';
+  say('Recording. Wait one second, then speak.');
+}
+
+$('rec').onclick = () => stopRecording ? stopRecording() : startRecording();
+$('file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) load(f); };
+$('strength').onchange = process;
+$('pauses').onchange = process;
+</script>
+</body>
+</html>

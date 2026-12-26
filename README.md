@@ -6,6 +6,8 @@ Record a voice-over in your browser, remove the background noise and download a 
 
 There is nothing to install and no account to make. Your audio never leaves your device.
 
+![Clear Take after cleaning a recording, with Before and After players and a Download WAV button](screenshot.png)
+
 ## Use it
 
 1. Open the [live page](https://nebubose-boop.github.io/clear-take/) in a current version of Chrome or Edge.

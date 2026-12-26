@@ -2,14 +2,18 @@
 
 Record a voice-over in your browser, remove the background noise and download a clean WAV.
 
+**[Try it now](https://nebubose-boop.github.io/clear-take/)**
+
 There is nothing to install and no account to make. Your audio never leaves your device.
 
 ## Use it
 
-1. Download this repository (**Code > Download ZIP**) and unzip it.
-2. Open `index.html` in a current version of Chrome or Edge.
+1. Open the [live page](https://nebubose-boop.github.io/clear-take/) in a current version of Chrome or Edge.
+2. Allow the microphone when the browser asks.
 3. Press **Start recording**, stay quiet for one second, then speak. You can also open an audio file you already have.
 4. Compare **Before** and **After**, then press **Download WAV**.
+
+To use it offline, choose **Code > Download ZIP**, unzip it and open `index.html`.
 
 ## What it does to your voice
 
